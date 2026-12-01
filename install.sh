@@ -28,7 +28,8 @@ if [ ! -f "$HOME/.local/share/fonts/KleeOne-SemiBold.ttf" ]; then
 fi
 
 echo "2/4  Adding it to your app launcher..."
-cp "$TUTOR/app/icon-512.png" "$TUTOR/icon.png"
+cp "$TUTOR/app/icon-512.png" "$TUTOR/icon-kanji.png"
+rm -f "$TUTOR/icon.png"   # old icon (new file name so the dock picks up the new one)
 rm -f "$HOME/.local/share/applications/japanese-tutor.desktop"   # older Chrome launcher
 cat > "$HOME/.local/share/applications/hiragana-flashcards.desktop" <<DEOF
 [Desktop Entry]
@@ -36,7 +37,8 @@ Type=Application
 Name=Japanese Tutor
 Comment=Talk with a Claude Japanese tutor; kana, vocab and dictionary practice
 Exec=/usr/bin/python3 $APP_DIR/hiragana.py
-Icon=$TUTOR/icon.png
+Icon=$TUTOR/icon-kanji.png
+StartupWMClass=io.github.mrshmonke.HiraganaFlashcards
 Terminal=false
 Categories=Education;Languages;
 DEOF
