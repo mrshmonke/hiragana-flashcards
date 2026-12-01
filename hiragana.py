@@ -21,10 +21,17 @@ import urllib.request
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk, GLib  # noqa: E402
+from gi.repository import GLib  # noqa: E402
 
-APP_VERSION = 14
+APP_VERSION = 15
 APP_ID = "io.github.mrshmonke.HiraganaFlashcards"
+# Name the window after the app id (Wayland app_id and X11 WM_CLASS) before
+# GTK starts, so the dock groups it under the launcher's icon instead of
+# showing a separate generic one. The launcher says StartupWMClass=APP_ID.
+GLib.set_prgname(APP_ID)
+GLib.set_application_name("Japanese Tutor")
+from gi.repository import Gtk, Gdk  # noqa: E402
+Gdk.set_program_class(APP_ID)
 UPDATE_URL = ("https://raw.githubusercontent.com/mrshmonke/"
               "hiragana-flashcards/main/hiragana.py")
 REPO_TARBALL = ("https://codeload.github.com/mrshmonke/"
@@ -36,6 +43,21 @@ HELPER_PY = os.path.join(TUTOR_HOME, "venv", "bin", "python")
 HELPER_URL = "http://127.0.0.1:8770"
 HELPER_VERSION = 3   # restart a running helper older than this (after updates)
 STAMP = os.path.join(TUTOR_HOME, "app-version")
+ICON_FILE = os.path.join(TUTOR_HOME, "icon-kanji.png")
+APP_PY = os.path.join(os.path.expanduser("~"), ".local", "share",
+                      "hiragana-flashcards", "hiragana.py")
+DESKTOP_FILE = os.path.join(os.path.expanduser("~"), ".local", "share",
+                            "applications", "hiragana-flashcards.desktop")
+DESKTOP_ENTRY = """[Desktop Entry]
+Type=Application
+Name=Japanese Tutor
+Comment=Talk with a Claude Japanese tutor; kana, vocab and dictionary practice
+Exec=/usr/bin/python3 {app}
+Icon={icon}
+StartupWMClass={wmclass}
+Terminal=false
+Categories=Education;Languages;
+"""
 
 try:
     try:
@@ -760,6 +782,41 @@ def ensure_font():
         pass
 
 
+def ensure_launcher():
+    """Keep the app-launcher entry and its icon current, so installs that
+    self-updated (and never reran install.sh) get the dock fix and new icon.
+    The file name stays the same, so a pinned dock icon keeps working.
+    Never raises."""
+    try:
+        if not os.path.exists(APP_PY):
+            return   # running from somewhere else (e.g. a dev checkout)
+        src = os.path.join(TUTOR_APP, "icon-512.png")
+        if os.path.exists(src) and (not os.path.exists(ICON_FILE) or
+                                    os.path.getmtime(src) > os.path.getmtime(ICON_FILE)):
+            shutil.copyfile(src, ICON_FILE)
+        icon = ICON_FILE if os.path.exists(ICON_FILE) else "accessories-dictionary"
+        entry = DESKTOP_ENTRY.format(app=APP_PY, icon=icon, wmclass=APP_ID)
+        try:
+            if open(DESKTOP_FILE, encoding="utf-8").read() == entry:
+                return
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(DESKTOP_FILE), exist_ok=True)
+        tmp = DESKTOP_FILE + ".part"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(entry)
+        os.replace(tmp, DESKTOP_FILE)
+    except Exception:
+        pass
+
+
+def set_window_icon(win):
+    try:
+        win.set_icon_from_file(ICON_FILE)
+    except Exception:
+        win.set_icon_name("accessories-dictionary")
+
+
 def fetch_update():
     """Return the newer app source from GitHub, or None (offline, same
     version, or anything odd). Never raises."""
@@ -779,7 +836,7 @@ class App(Gtk.ApplicationWindow):
     def __init__(self, application):
         super().__init__(application=application, title="Hiragana Flashcards")
         self.set_default_size(600, 560)
-        self.set_icon_name("accessories-dictionary")
+        set_window_icon(self)
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(
@@ -1079,7 +1136,7 @@ class TutorWindow(Gtk.ApplicationWindow):
     def __init__(self, application):
         super().__init__(application=application, title="Japanese Tutor")
         self.set_default_size(1000, 760)
-        self.set_icon_name("accessories-dictionary")
+        set_window_icon(self)
         self.helper = None
         self.new_source = None
 
@@ -1110,7 +1167,9 @@ class TutorWindow(Gtk.ApplicationWindow):
         threading.Thread(target=self.boot, daemon=True).start()
 
     def boot(self):
-        if not sync_app_files():
+        ok = sync_app_files()
+        ensure_launcher()
+        if not ok:
             GLib.idle_add(self.view.load_html, LOADING_HTML %
                           "Couldn't download the tutor. Check your internet connection and reopen the app.",
                           "about:blank")
@@ -1174,6 +1233,8 @@ class Main(Gtk.Application):
 
     def do_activate(self):
         if self.window is None:
+            if not WebKit2:
+                threading.Thread(target=ensure_launcher, daemon=True).start()
             self.window = TutorWindow(self) if WebKit2 else App(self)
         self.window.present()
 
