@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 1
+APP_VERSION = 2
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
 
@@ -181,32 +181,98 @@ class Engine:
 
 
 # ------------------------------------------------------------------ screenshots
+def log(msg):
+    try:
+        with open(os.path.join(HOME, "app.log"), "a") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def looks_blank(pb):
+    """True for an all-black (or single-colour) grab: what you get from the X root window
+    on Wayland, or from some NVIDIA setups on X11."""
+    try:
+        data = pb.get_pixels()
+        n = len(data)
+        step = max(1, n // 4000)
+        sample = data[::step]
+        return max(sample) - min(sample) < 12
+    except Exception:
+        return False
+
+
 class Screenshot:
-    """Grabs the whole desktop. Calls done(pixbuf, error_text)."""
+    """Grabs the whole desktop. Calls done(pixbuf, error_text).
+
+    Tries, in order, until one gives a real (not black) image:
+    the screenshot portal (GNOME/KDE, Wayland and X11), gnome-screenshot, spectacle,
+    grim, and the X11 root window (X11 sessions only)."""
 
     def __init__(self, done):
         self.done = done
         self.sub = None
+        self.bus = None
+        self.notes = []
+        wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+        self.methods = ["portal", "gnome-screenshot", "spectacle", "grim"]
+        if not wayland:
+            self.methods.insert(0, "x11")  # quickest when it works
+            self.methods.append("x11-again")
 
     def take(self):
         if os.environ.get("JPST_TEST_SCREENSHOT"):
-            return self._finish_file(os.environ["JPST_TEST_SCREENSHOT"], delete=False)
-        session = os.environ.get("XDG_SESSION_TYPE", "")
-        if session == "x11" or not os.environ.get("WAYLAND_DISPLAY"):
-            if self._x11():
-                return
-        self._portal()
+            return self._use_file(os.environ["JPST_TEST_SCREENSHOT"], "test", delete=False)
+        log("screenshot: session=%s wayland=%s desktop=%s" % (
+            os.environ.get("XDG_SESSION_TYPE"), bool(os.environ.get("WAYLAND_DISPLAY")),
+            os.environ.get("XDG_CURRENT_DESKTOP")))
+        self._next()
+
+    def _next(self):
+        if not self.methods:
+            log("screenshot failed: " + "; ".join(self.notes))
+            return self.done(None, "Couldn't take a screenshot (%s). Send this to Claude, along with "
+                                   "~/.local/share/jp-screen-translate/app.log." % "; ".join(self.notes))
+        m = self.methods.pop(0)
+        if m == "portal":
+            return self._portal()
+        if m.startswith("x11"):
+            return self._x11()
+        tmp = os.path.join(tempfile.gettempdir(), "jpst-shot-%d.png" % os.getpid())
+        cmd = {"gnome-screenshot": ["gnome-screenshot", "-f", tmp],
+               "spectacle": ["spectacle", "-b", "-n", "-f", "-o", tmp],
+               "grim": ["grim", tmp]}[m]
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            r = subprocess.run(cmd, timeout=15, capture_output=True)
+            if r.returncode == 0 and os.path.exists(tmp):
+                return self._use_file(tmp, m, delete=True)
+            self.notes.append("%s exit %s" % (m, r.returncode))
+        except FileNotFoundError:
+            pass  # not installed: skip quietly
+        except Exception as e:
+            self.notes.append("%s: %s" % (m, e))
+        GLib.idle_add(self._next)
+
+    def _accept(self, pb, how):
+        if pb is None:
+            self.notes.append("%s: no image" % how)
+            return GLib.idle_add(self._next)
+        if looks_blank(pb):
+            self.notes.append("%s: black image" % how)
+            return GLib.idle_add(self._next)
+        log("screenshot ok via %s (%dx%d)" % (how, pb.get_width(), pb.get_height()))
+        self.done(pb, None)
 
     def _x11(self):
+        pb = None
         try:
             root = Gdk.get_default_root_window()
             pb = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
-            if pb:
-                self.done(pb, None)
-                return True
-        except Exception:
-            pass
-        return False
+        except Exception as e:
+            self.notes.append("x11: %s" % e)
+        self._accept(pb, "x11")
 
     def _portal(self):
         try:
@@ -215,57 +281,62 @@ class Screenshot:
             sender = bus.get_unique_name()[1:].replace(".", "_")
             path = "/org/freedesktop/portal/desktop/request/%s/%s" % (sender, token)
             self.bus = bus
-            self.sub = bus.signal_subscribe(None, "org.freedesktop.portal.Request",
-                                            "Response", path, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
-                                            self._on_response)
+            self.sub = bus.signal_subscribe(None, "org.freedesktop.portal.Request", "Response", path, None,
+                                            Gio.DBusSignalFlags.NONE, self._on_response)
             opts = {"handle_token": GLib.Variant("s", token), "interactive": GLib.Variant("b", False)}
             bus.call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
                      "org.freedesktop.portal.Screenshot", "Screenshot",
                      GLib.Variant("(sa{sv})", ("", opts)), GLib.VariantType("(o)"),
                      Gio.DBusCallFlags.NONE, 30000, None, self._on_called)
+            self.portal_timer = GLib.timeout_add_seconds(40, self._portal_timeout)
         except Exception as e:
-            self._fallback("portal: %s" % e)
+            self.notes.append("portal: %s" % e)
+            GLib.idle_add(self._next)
+
+    def _portal_timeout(self):
+        self.portal_timer = None
+        if self.sub is not None:
+            self._unsub()
+            self.notes.append("portal: no answer")
+            self._next()
+        return False
 
     def _on_called(self, bus, res):
         try:
             bus.call_finish(res)
         except Exception as e:
             self._unsub()
-            self._fallback("portal: %s" % e)
+            self.notes.append("portal: %s" % e)
+            self._next()
 
     def _unsub(self):
         if self.sub is not None:
             self.bus.signal_unsubscribe(self.sub)
             self.sub = None
+        if getattr(self, "portal_timer", None):
+            GLib.source_remove(self.portal_timer)
+            self.portal_timer = None
 
     def _on_response(self, bus, sender, path, iface, signal, params):
+        if self.sub is None:
+            return
         self._unsub()
         code, results = params.unpack()
         if code == 0 and results.get("uri"):
-            self._finish_file(Gio.File.new_for_uri(results["uri"]).get_path(), delete=True)
+            self._use_file(Gio.File.new_for_uri(results["uri"]).get_path(), "portal", delete=True)
         elif code == 1:
+            log("portal: denied by user/desktop")
             self.done(None, "The desktop didn't allow the screenshot. If a permission prompt appeared, choose Allow.")
         else:
-            self._fallback("portal response %s" % code)
+            self.notes.append("portal answered %s" % code)
+            self._next()
 
-    def _fallback(self, why):
-        tmp = os.path.join(tempfile.gettempdir(), "jpst-shot-%d.png" % os.getpid())
-        for cmd in (["gnome-screenshot", "-f", tmp], ["spectacle", "-b", "-n", "-f", "-o", tmp], ["grim", tmp]):
-            try:
-                if subprocess.run(cmd, timeout=15, capture_output=True).returncode == 0 and os.path.exists(tmp):
-                    return self._finish_file(tmp, delete=True)
-            except Exception:
-                continue
-        if self._x11():
-            return
-        self.done(None, "Couldn't take a screenshot (%s). On GNOME/KDE this uses the desktop's screenshot "
-                        "portal; make sure xdg-desktop-portal-gnome or -kde is installed." % why)
-
-    def _finish_file(self, path, delete):
+    def _use_file(self, path, how, delete):
+        pb = None
         try:
             pb = GdkPixbuf.Pixbuf.new_from_file(path)
         except Exception as e:
-            return self.done(None, "Couldn't read the screenshot: %s" % e)
+            self.notes.append("%s: unreadable file (%s)" % (how, e))
         # The portal saves a file (GNOME puts it in Pictures). It's ours and only just made: remove it.
         if delete:
             try:
@@ -273,7 +344,9 @@ class Screenshot:
                     os.remove(path)
             except OSError:
                 pass
-        self.done(pb, None)
+        if how == "test":
+            return self.done(pb, None)
+        self._accept(pb, how)
 
 
 # ------------------------------------------------------------------ selection overlay
