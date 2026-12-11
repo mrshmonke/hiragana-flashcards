@@ -298,31 +298,66 @@ def is_kanji(ch):
     return 0x4E00 <= ord(ch) <= 0x9FFF or 0x3400 <= ord(ch) <= 0x4DBF or ch == "々"
 
 
-def gloss(lemma, surface, reading_hira):
+JM_POS = {"verb": ("verb",), "adverb": ("adverb",), "i-adjective": ("adjective (keiyoushi)",),
+          "na-adjective": ("adjectival nouns",), "noun": ("noun",), "pronoun": ("pronoun",),
+          "particle": ("particle",), "interjection": ("interjection",), "conjunction": ("conjunction",),
+          "suffix": ("suffix",), "prefix": ("prefix",), "pre-noun word": ("pre-noun",),
+          "ending (auxiliary)": ("auxiliary",)}
+COMMON = ("ichi1", "news1", "spec1", "spec2", "gai1")
+
+
+def gloss(lemma, surface, reading_hira, unidic_lemma="", pos=""):
+    """Meanings for a word, most likely first.
+
+    JMdict lists many words per spelling (いっぱい: 一敗 "one defeat" and 一杯 "full, a lot"),
+    so pick the entry UniDic's analysis points at (its lemma is the kanji spelling, 一杯),
+    then the one whose reading matches, then common words; and within it put the senses
+    for this part of speech first (いっぱい as an adverb: "a lot", not "cupful")."""
+    kana_only = all(0x3040 <= ord(c) <= 0x30FF for c in surface)
     with _dict_lock:
         try:
-            for q in (lemma, surface):
-                if not q:
+            entries, seen = [], set()
+            for q in (unidic_lemma, lemma, surface):
+                if not q or q in seen:
                     continue
-                res = jam().lookup(q, strict_lookup=True)
-                if not res.entries:
-                    continue
-                # prefer an entry whose reading matches
-                best = res.entries[0]
-                for e in res.entries:
-                    if any(kata_to_hira(k.text) == reading_hira for k in e.kana_forms):
-                        best = e
-                        break
-                senses = []
-                for sense in best.senses[:3]:
-                    gl = [str(g) for g in sense.gloss][:3]
-                    if gl:
-                        senses.append(", ".join(gl))
-                if senses:
-                    return senses
+                seen.add(q)
+                for e in jam().lookup(q, strict_lookup=True).entries:
+                    if all(e is not x for x in entries):
+                        entries.append(e)
+            if not entries:
+                return []
+
+            def score(e):
+                forms = [k.text for k in e.kanji_forms] + [k.text for k in e.kana_forms]
+                sc = 0
+                if unidic_lemma and unidic_lemma in forms:
+                    sc += 100
+                if any(kata_to_hira(k.text) == reading_hira for k in e.kana_forms):
+                    sc += 40
+                if surface in forms:
+                    sc += 20
+                if any(p in COMMON for k in list(e.kanji_forms) + list(e.kana_forms) for p in (k.pri or [])):
+                    sc += 15
+                return sc
+            best = max(enumerate(entries), key=lambda ie: (score(ie[1]), -ie[0]))[1]
+
+            want = JM_POS.get(pos, ())
+
+            def sense_score(sense):
+                sp = " ".join(sense.pos or [])
+                sc = 2 if want and any(w in sp for w in want) else 0
+                if kana_only and any("kana alone" in m for m in (sense.misc or [])):
+                    sc += 1
+                return sc
+            ranked = sorted(enumerate(best.senses), key=lambda i_s: (-sense_score(i_s[1]), i_s[0]))
+            senses = []
+            for _, sense in ranked[:4]:
+                gl = [str(g) for g in sense.gloss][:3]
+                if gl:
+                    senses.append(", ".join(gl))
+            return senses
         except Exception:
-            pass
-    return []
+            return []
 
 
 def analyse(text):
@@ -388,9 +423,9 @@ def analyse(text):
     for t in toks:
         if not t.get("punct"):
             content = t["_pos1"] not in ("助詞", "助動詞")
-            t["meaning"] = gloss(t["lemma"], t["surface"], kata_to_hira(t["reading"])) if content else []
+            t["meaning"] = gloss(t["lemma"], t["surface"], kata_to_hira(t["reading"]), t["_lemma_raw"], t["pos"]) if content else []
             if not t["note"] and t["_pos1"] in ("助詞", "助動詞"):
-                t["meaning"] = gloss(t["lemma"], t["surface"], kata_to_hira(t["reading"]))
+                t["meaning"] = gloss(t["lemma"], t["surface"], kata_to_hira(t["reading"]), t["_lemma_raw"], t["pos"])
         for k in ("_lemma_raw", "_pos1", "_pos2"):
             t.pop(k, None)
     return toks
