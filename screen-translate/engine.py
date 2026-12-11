@@ -27,6 +27,20 @@ import notes  # noqa: E402
 from romaji import kana_to_romaji, kata_to_hira, word_romaji  # noqa: E402
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+
+def _models_cached():
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface")), "hub")
+    have = lambda name: os.path.isdir(os.path.join(hub, "models--" + name.replace("/", "--"), "snapshots"))
+    return have("kha-white/manga-ocr-base") and (have("staka/fugumt-ja-en") or have("Helsinki-NLP/opus-mt-ja-en"))
+
+
+# Once the models are on disk, don't ask huggingface.co about updates on every start
+# (that check alone added ~15 s when the site was slow). --download still goes online.
+if "--download" not in sys.argv and _models_cached():
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
@@ -156,6 +170,7 @@ class OfflineMT:
                     model = MarianMTModel.from_pretrained(name)
                 model.eval()
                 self._m, self._name = (tok, model), name
+                sys.stderr.write("translator model: %s\n" % name)
             return self._m
 
     def translate(self, text):
@@ -165,10 +180,34 @@ class OfflineMT:
         tok, model = m
         import torch
         sents = split_sentences(text)
+        sents = [mt_clean(x) for x in sents]
+        longest = max(len(x) for x in sents)
         with self._lock, torch.inference_mode():
             batch = tok(sents, return_tensors="pt", padding=True, truncation=True, max_length=256)
-            out = model.generate(**batch, num_beams=4, max_new_tokens=256)
-        return " ".join(tok.decode(o, skip_special_tokens=True).strip() for o in out)
+            # Short lines make these models ramble ("schools, babes, bashoe, bashoe..."): cap the
+            # length to the input and forbid repeats.
+            out = model.generate(**batch, num_beams=5, max_new_tokens=min(256, 12 + 3 * longest),
+                                 no_repeat_ngram_size=3, repetition_penalty=1.3, early_stopping=True)
+        en = " ".join(tok.decode(o, skip_special_tokens=True).strip() for o in out)
+        return tidy_english(en)
+
+
+def mt_clean(s):
+    """Manga-style text the translator wasn't trained on: drawn-out small vowels (なぁ),
+    full-width !? and ellipses."""
+    s = re.sub(r"([ぁ-ゖ])[ぁぃぅぇぉっー〜～]+(?=[。！？!?…」]|$)", r"\1", s)
+    s = s.replace("！", "!").replace("？", "?").replace("…", "...").replace("‥", "..")
+    s = re.sub(r"[!?]{2,}", lambda m: "?!" if "?" in m.group() else "!", s)
+    if not re.search(r"[。.!?]$", s):
+        s += "。"
+    return s
+
+
+def tidy_english(en):
+    en = re.sub(r"\s+", " ", en).strip()
+    if en and en[0].islower():
+        en = en[0].upper() + en[1:]
+    return re.sub(r"\bi\b", "I", en)
 
 
 def split_sentences(text):
@@ -248,6 +287,12 @@ def jam():
     return _local.jam
 
 
+# UniDic picks the formal reading for some everyday words; use the one people say.
+READING_OVERRIDES = {"明日": "アシタ", "明後日": "アサッテ", "一昨日": "オトトイ", "昨日": "キノウ",
+                     "今日": "キョウ", "今朝": "ケサ", "今年": "コトシ", "一人": "ヒトリ", "二人": "フタリ",
+                     "大人": "オトナ", "一日": "イチニチ", "何処": "ドコ"}
+
+
 def is_kanji(ch):
     return 0x4E00 <= ord(ch) <= 0x9FFF or 0x3400 <= ord(ch) <= 0x4DBF or ch == "々"
 
@@ -290,6 +335,7 @@ def analyse(text):
         kana = getattr(f, "kana", None) or getattr(f, "pron", None) or ""
         if not kana or kana == "*":
             kana = w.surface
+        kana = READING_OVERRIDES.get(w.surface, kana)
         is_kata = all(0x30A0 <= ord(c) <= 0x30FF for c in w.surface)
         reading = kana if is_kata else kata_to_hira(kana)
         lemma = (f.lemma or w.surface)
