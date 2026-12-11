@@ -40,8 +40,10 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && ! ls /usr/libexec/xdg-desktop-portal* /usr/l
 fi
 if [ -n "$MISSING" ]; then
   echo
-  echo "  One more step: run this once, then rerun this installer:"
+  echo "  ************************************************************"
+  echo "  One more step is needed. Run this once, then rerun this installer:"
   echo "      sudo apt install$MISSING"
+  echo "  ************************************************************"
   echo
 else
   echo "     OK"
@@ -145,3 +147,7 @@ else
   echo "    $CMD --capture"
 fi
 echo "The first time, your desktop may ask to allow screenshots: choose Allow."
+if [ -n "$MISSING" ]; then
+  echo
+  echo "Before it will work, run:  sudo apt install$MISSING"
+fi
