@@ -1,6 +1,6 @@
 # Hiragana Flashcards & Japanese Tutor
 
-Two apps live here.
+Three apps live here: the Japanese Tutor, Screen Translate (both Linux) and the iPhone app.
 
 ## Japanese Tutor (Linux app)
 
@@ -26,6 +26,22 @@ Then open **Japanese Tutor** from the app launcher. If the installer says so, ru
 - `voice-helper/jp_voice.py` runs only while the app is open, on 127.0.0.1:8770. It serves the UI and does speech: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) to hear you (model chosen in Settings: tiny/base for weak machines up to large-v3-turbo), Open JTalk (pyopenjtalk) for the Japanese voice, and Piper for English. It records from the microphone itself (parecord, arecord or pw-record).
 - `voice-helper/setup-voice.sh` installs the voice parts into `~/.local/share/japanese-tutor/venv` using [uv](https://github.com/astral-sh/uv). About 1 GB on disk plus the Whisper model.
 - To work on the UI in a browser: `cd docs && python3 -m http.server 8000`, and run `python3 voice-helper/jp_voice.py` for voice.
+
+## Screen Translate (Linux)
+
+Drag a box around Japanese text anywhere on screen (anime subtitles, games, websites) and a small box pops up next to it with tabs: **Romaji** (shown first), **English**, **Grammar** (click any word for its reading, meaning, dictionary form and what the particle or ending does), **Kanji** (meanings, on/kun readings, strokes, common words) and **Culture** (politeness level, name suffixes, rough or anime-only speech, set phrases, Okinawan words).
+
+Install or update (no sudo):
+
+    curl -fsSL https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main/install-translate.sh | bash
+
+Then press **Super+Shift+J** (or open **Screen Translate** from the app launcher), drag a box, done. Esc cancels or closes a box. In the box: ⟳ reads the same spot again (next line of dialogue), ⧉ copies, + starts a new selection, ⚙ settings. The first time, GNOME may ask to allow screenshots.
+
+- Works on GNOME (first) and KDE Plasma, Wayland or X11. The screenshot comes from the desktop's screenshot portal; the windows are drawn through XWayland so the box can sit next to your selection.
+- Offline and free by default: [manga-ocr](https://github.com/kha-white/manga-ocr) reads the text (good with anime/game fonts and vertical text), [FuguMT](https://huggingface.co/staka/fugumt-ja-en) translates, fugashi + UniDic split the words, JMdict/KANJIDIC give meanings. Nothing from Google. About 2 GB on disk; models download once from Hugging Face.
+- Optional: in Settings choose Claude (your own Anthropic API key) or DeepL (your own key, free tier available) for better English. A Claude key also adds "Explain with Claude" buttons on the Grammar and Culture tabs. Text is sent only when you pick one of those.
+- Files: `screen-translate/` (`jp_screen_translate.py` is the GTK app run with the system Python; `engine.py` is the OCR/translation worker in `~/.local/share/jp-screen-translate/venv`; grammar and culture notes are plain data in `notes.py`). Settings in `~/.config/jp-screen-translate/settings.json`. It stays loaded in the background between captures and quits after 30 idle minutes. It updates itself: bump `APP_VERSION` in `jp_screen_translate.py`.
+- KDE: the installer sets Meta+Shift+J, active after you log out and back in.
 
 ## iPhone app
 
