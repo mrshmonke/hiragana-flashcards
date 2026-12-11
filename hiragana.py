@@ -23,7 +23,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib  # noqa: E402
 
-APP_VERSION = 15
+APP_VERSION = 16
 APP_ID = "io.github.mrshmonke.HiraganaFlashcards"
 # Name the window after the app id (Wayland app_id and X11 WM_CLASS) before
 # GTK starts, so the dock groups it under the launcher's icon instead of

@@ -29,7 +29,8 @@ export function kanjiSolid() {
 const romaji = (r) => r.replace(/[^()]+/g, (part) => toRomaji(part) || part);
 const hira = (s) => s.replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 const noMarks = (s) => s.normalize("NFD").replace(/[\u3099\u309a]/g, "").normalize("NFC");
-const TYPE = { on: "Chinese-origin reading", kun: "Japanese reading" };
+const TYPE = { on: "Chinese-style reading", kun: "Japanese reading" };
+const WHEN = { on: "mostly used when kanji join up into longer words", kun: "mostly used when the kanji stands alone or has hiragana after it" };
 
 function readings(x) {
   const list = [];
@@ -50,18 +51,27 @@ export function usedReading(x, e) {
   return best;
 }
 
-const EXPLAIN = `Most kanji can be read more than one way. The <b>Chinese-origin reading</b> (on'yomi, written in katakana) is mostly used when kanji join up into words, like 四月 <i>shigatsu</i> (April). The <b>Japanese reading</b> (kun'yomi, written in hiragana) is mostly used when the kanji stands alone or has hiragana after it, like 四つ <i>yottsu</i> (four things). Don't try to memorise every reading: learn them through the example words, and the tag on each example shows which one it uses.`;
+const EXPLAIN = `Most kanji have more than one reading (way to pronounce them), because Japan borrowed its writing from China. The <b>Chinese-style reading</b> (on'yomi) copies the old Chinese sound and is written in katakana. The <b>Japanese reading</b> (kun'yomi) is the native Japanese word and is written in hiragana. Don't try to memorise every reading: learn them through the example words, and the tag on each example shows which one it uses.`;
 
-// Meaning, readings and example words for one kanji.
+const section = (title, note) => `<div class="ksec">${title}${note ? ` <span class="ksec-note">${note}</span>` : ""}</div>`;
+
+// Meaning, readings and example words for one kanji, each under a plain-English heading.
 export function kanjiDetailHTML(x, withKanji) {
   const groups = ["on", "kun"].filter((t) => x[t]).map((t) =>
-    `<div class="kread ${t}"><span class="rm">${esc(x[t].split("、").map(romaji).join(", "))}</span> <span class="jp">${esc(x[t])}</span> <span class="lbl">${TYPE[t]}</span></div>`
+    `<div class="kread ${t}"><div><span class="rm">${esc(x[t].split("、").map(romaji).join(", "))}</span> <span class="jp">${esc(x[t])}</span></div>`
+    + `<div class="kwhen"><span class="lbl">${TYPE[t]}</span> ${WHEN[t]}</div></div>`
   ).join("");
-  return (withKanji ? `<div class="kanji-mid">${x.k}</div>` : `<div class="kmean">${esc(x.en)}</div>`)
-    + `<div class="kreads">${groups}<button class="khelp" type="button">What are these?</button><p class="kexplain hidden">${EXPLAIN}</p></div>`
+  // Explain the brackets in readings like ここの(つ): that part is hiragana written after the kanji.
+  const ok = (x.kun || "").split("、").find((r) => r.includes("("));
+  const okNote = ok ? `<p class="knote">The part in ( ) is written in hiragana after the kanji: ${esc(x.k + ok.replace(/.*\((.*)\).*/, "$1"))} is read <i>${esc(romaji(ok).replace(/[()]/g, ""))}</i>.</p>` : "";
+  const several = x.ex.length > 1 ? "words" : "word";
+  return (withKanji ? section("Kanji") + `<div class="kanji-mid">${x.k}</div>` : section("Meaning") + `<div class="kmean">${esc(x.en)}</div>`)
+    + section("How to say it")
+    + `<div class="kreads">${groups}${okNote}<button class="khelp" type="button">Why are there two kinds?</button><p class="kexplain hidden">${EXPLAIN}</p></div>`
+    + section(`Example ${several}`, `tap to hear · the tag shows how ${x.k} is read in that word`)
     + `<div class="kex">${x.ex.map((e) => {
       const u = usedReading(x, e);
-      const tag = u ? `<span class="kuse ${u.type}">uses ${esc(romaji(u.r.replace(/\(.*\)/, "")))}</span>` : `<span class="kuse">special reading</span>`;
+      const tag = u ? `<span class="kuse ${u.type}" title="${TYPE[u.type]}">${x.k} = ${esc(romaji(u.r.replace(/\(.*\)/, "")))}</span>` : `<span class="kuse" title="This word doesn't follow either reading">special reading</span>`;
       return `<button class="kexw" data-say="${esc(e.r)}"><span class="jp w">${esc(e.w)}</span> <span class="rr"><span class="jp r">${esc(e.r)}</span> <i>${esc(toRomaji(e.r) || "")}</i></span> <span class="en">${esc(e.en)}</span>${tag}</button>`;
     }).join("")}</div>`;
 }
@@ -75,7 +85,7 @@ export function initKanji({ S, say, isActive = () => true, autoSay = () => false
 
   function next() {
     const all = ids();
-    $("kjInfo").textContent = `${all.length} kanji · ${countDue(all)} due · ${all.filter((i) => !db.items[i]).length} new`;
+    $("kjInfo").textContent = `${all.length} kanji in your sets · ${countDue(all)} due for review · ${all.filter((i) => !db.items[i]).length} not seen yet`;
     revealed = false;
     $("kjBack").classList.add("hidden");
     $("kjBack").innerHTML = "";
