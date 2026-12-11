@@ -228,25 +228,24 @@ def deepl_translate(s, text):
 
 
 # ---------------------------------------------------------------- word breakdown
-_tagger = None
-_jam = None
+# Each request runs in its own thread, and the dictionary's SQLite connection (and MeCab)
+# may only be used by the thread that opened it, so every thread gets its own.
+_local = threading.local()
 _dict_lock = threading.Lock()
 
 
 def tagger():
-    global _tagger
-    if _tagger is None:
+    if getattr(_local, "tagger", None) is None:
         import fugashi
-        _tagger = fugashi.Tagger()
-    return _tagger
+        _local.tagger = fugashi.Tagger()
+    return _local.tagger
 
 
 def jam():
-    global _jam
-    if _jam is None:
+    if getattr(_local, "jam", None) is None:
         from jamdict import Jamdict
-        _jam = Jamdict()
-    return _jam
+        _local.jam = Jamdict()
+    return _local.jam
 
 
 def is_kanji(ch):

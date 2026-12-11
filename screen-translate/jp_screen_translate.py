@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 3
+APP_VERSION = 4
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
 
