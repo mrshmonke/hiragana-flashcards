@@ -124,6 +124,12 @@ if echo "$DESK" | grep -qi kde; then
   fi
 fi
 
+# Close a copy that's still running from before, so the next launch uses the new files.
+if [ "$UPDATE" = 0 ]; then
+  pkill -f "jp-screen-translate/app/jp_screen_translate.py" 2>/dev/null || true
+  pkill -f "jp-screen-translate/app/engine.py" 2>/dev/null || true
+fi
+
 echo
 if [ "$UPDATE" = 1 ]; then
   echo "Updated. The new version starts next time Screen Translate opens."
