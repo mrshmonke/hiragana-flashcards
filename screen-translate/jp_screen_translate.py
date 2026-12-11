@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 6
+APP_VERSION = 7
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 DESKTOP_ID = "jp-screen-translate"  # jp-screen-translate.desktop: the id the screenshot portal knows us by
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
