@@ -184,10 +184,11 @@ class OfflineMT:
         longest = max(len(x) for x in sents)
         with self._lock, torch.inference_mode():
             batch = tok(sents, return_tensors="pt", padding=True, truncation=True, max_length=256)
-            # Short lines make these models ramble ("schools, babes, bashoe, bashoe..."): cap the
-            # length to the input and forbid repeats.
-            out = model.generate(**batch, num_beams=5, max_new_tokens=min(256, 12 + 3 * longest),
-                                 no_repeat_ngram_size=3, repetition_penalty=1.3, early_stopping=True)
+            # Greedy decoding: with transformers 4.57 beam search makes this Marian model output
+            # garbage ("HEY HEY THIS WAY WAY..."), while greedy gives clean English and is ~20x
+            # faster (measured on the user's PC). Length cap + no repeats as a safety net.
+            out = model.generate(**batch, num_beams=1, do_sample=False,
+                                 max_new_tokens=min(256, 12 + 3 * longest), no_repeat_ngram_size=3)
         en = " ".join(tok.decode(o, skip_special_tokens=True).strip() for o in out)
         return tidy_english(en)
 
