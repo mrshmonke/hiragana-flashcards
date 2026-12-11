@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs Screen Translate for this user (no sudo needed). Safe to rerun.
 #   curl -fsSL https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main/install-translate.sh | bash
-# Press Super+Shift+J (or open "Screen Translate"), drag a box around Japanese text,
+# Open "Screen Translate" (it stays in the dock) and click New translation, or press
+# Super(Windows)+Shift+J anywhere; drag a box around Japanese text,
 # and a small box shows romaji, English, grammar, kanji and culture notes beside it.
 # Runs offline by default (manga-ocr + FuguMT + JMdict). Nothing from Google.
 # GNOME and KDE, Wayland or X11. About 2 GB on disk (mostly the AI models).
@@ -85,7 +86,11 @@ StartupWMClass=$APP_ID
 Terminal=false
 Categories=Education;Languages;Utility;
 Keywords=japanese;translate;ocr;anime;romaji;kanji;
-Actions=settings;
+Actions=capture;settings;
+
+[Desktop Action capture]
+Name=New translation
+Exec=$CMD --capture
 
 [Desktop Action settings]
 Name=Settings
@@ -106,7 +111,7 @@ if command -v gsettings >/dev/null && gsettings list-schemas 2>/dev/null | grep 
     gsettings set $KB_SCHEMA.custom-keybinding:$KB_PATH binding '<Super><Shift>j'
   fi
   gsettings set $KB_SCHEMA.custom-keybinding:$KB_PATH name 'Screen Translate'
-  gsettings set $KB_SCHEMA.custom-keybinding:$KB_PATH command "$CMD"
+  gsettings set $KB_SCHEMA.custom-keybinding:$KB_PATH command "$CMD --capture"
   SHORTCUT="$(gsettings get $KB_SCHEMA.custom-keybinding:$KB_PATH binding | tr -d \' \
     | sed -e 's/<Super>/Super+/; s/<Shift>/Shift+/; s/<Control>/Ctrl+/; s/<Primary>/Ctrl+/; s/<Alt>/Alt+/' | tr a-z A-Z | sed 's/SUPER/Super/; s/SHIFT/Shift/; s/CTRL/Ctrl/; s/ALT/Alt/')"
 fi
@@ -114,7 +119,7 @@ fi
 if echo "$DESK" | grep -qi kde; then
   KW="$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)"
   if [ -n "$KW" ] && ! grep -q "jp-screen-translate.desktop" "$HOME/.config/kglobalshortcutsrc" 2>/dev/null; then
-    "$KW" --file kglobalshortcutsrc --group services --group jp-screen-translate.desktop --key _launch "Meta+Shift+J"
+    "$KW" --file kglobalshortcutsrc --group services --group jp-screen-translate.desktop --key capture "Meta+Shift+J"
     SHORTCUT="Meta+Shift+J (after you log out and back in)"
   fi
 fi
@@ -126,10 +131,11 @@ if [ "$UPDATE" = 1 ]; then
 fi
 echo "Installed."
 if [ -n "$SHORTCUT" ]; then
-  echo "Press $SHORTCUT, or open \"Screen Translate\" from the app launcher, then drag a box around Japanese text."
+  echo "Open \"Screen Translate\" from the app launcher (right-click its dock icon > Pin to Dash to keep it there)"
+  echo "and click New translation, or press $SHORTCUT anywhere. Then drag a box around Japanese text."
 else
-  echo "Open \"Screen Translate\" from the app launcher, then drag a box around Japanese text."
+  echo "Open \"Screen Translate\" from the app launcher and click New translation, then drag a box around Japanese text."
   echo "Tip: give it a keyboard shortcut in your desktop's keyboard settings; the command is:"
-  echo "    $CMD"
+  echo "    $CMD --capture"
 fi
 echo "The first time, your desktop may ask to allow screenshots: choose Allow."
