@@ -18,8 +18,9 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 4
+APP_VERSION = 5
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
+DESKTOP_ID = "jp-screen-translate"  # jp-screen-translate.desktop: the id the screenshot portal knows us by
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
 
 # Draw through XWayland: native Wayland apps can't put a window at a chosen spot,
@@ -204,6 +205,52 @@ def looks_blank(pb):
         return False
 
 
+def portal_app_id():
+    """The app id xdg-desktop-portal gives this (unsandboxed) process: taken from the systemd
+    scope the desktop started us in, e.g. app-gnome-jp\\x2dscreen\\x2dtranslate-1234.scope."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            unit = f.read().strip().splitlines()[-1].rsplit("/", 1)[-1]
+    except OSError:
+        return ""
+    for suffix in (".scope", ".service"):
+        if unit.endswith(suffix):
+            unit = unit[:-len(suffix)]
+            break
+    else:
+        return ""
+    if not unit.startswith("app-"):
+        return ""
+    parts = unit[4:].split("@")[0].split("-")
+    if len(parts) >= 2 and parts[-1].isdigit():
+        parts = parts[:-1]
+    if len(parts) == 2:
+        parts = parts[1:]  # drop the launcher name ("gnome", "flatpak"...)
+    if len(parts) != 1:
+        return ""
+    return parts[0].replace("\\x2d", "-").replace("\\x2e", ".")
+
+
+def grant_screenshot_permission(app_id):
+    """Record "yes" for this app in the portal's screenshot permission table: the same entry
+    GNOME writes when you press Allow. GNOME only shows that Allow dialog for the focused
+    app, and this app hides its windows before taking the screenshot, so it never shows."""
+    if app_id != DESKTOP_ID:
+        log("not granting screenshot permission to %r (not this app's id)" % app_id)
+        return False
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
+                      "org.freedesktop.impl.portal.PermissionStore", "SetPermission",
+                      GLib.Variant("(sbssas)", ("screenshot", True, "screenshot", app_id, ["yes"])),
+                      None, Gio.DBusCallFlags.NONE, 5000, None)
+        log("granted screenshot permission to app id %r" % app_id)
+        return True
+    except Exception as e:
+        log("couldn't grant screenshot permission to %r: %s" % (app_id, e))
+        return False
+
+
 class Screenshot:
     """Grabs the whole desktop. Calls done(pixbuf, error_text).
 
@@ -225,9 +272,9 @@ class Screenshot:
     def take(self):
         if os.environ.get("JPST_TEST_SCREENSHOT"):
             return self._use_file(os.environ["JPST_TEST_SCREENSHOT"], "test", delete=False)
-        log("screenshot: session=%s wayland=%s desktop=%s" % (
+        log("screenshot: session=%s wayland=%s desktop=%s app_id=%r" % (
             os.environ.get("XDG_SESSION_TYPE"), bool(os.environ.get("WAYLAND_DISPLAY")),
-            os.environ.get("XDG_CURRENT_DESKTOP")))
+            os.environ.get("XDG_CURRENT_DESKTOP"), portal_app_id()))
         self._next()
 
     def _next(self):
@@ -329,8 +376,12 @@ class Screenshot:
         elif code == 1:
             log("portal: denied by user/desktop")
             self.done(None, "The desktop didn't allow the screenshot. If a permission prompt appeared, choose Allow.")
+        elif code == 2 and not getattr(self, "granted", False) and grant_screenshot_permission(portal_app_id()):
+            self.granted = True
+            self.methods.insert(0, "portal")  # try again now that it's allowed
+            self._next()
         else:
-            self.notes.append("portal answered %s" % code)
+            self.notes.append("portal answered %s (app id %r)" % (code, portal_app_id()))
             self._next()
 
     def _use_file(self, path, how, delete):
@@ -1167,9 +1218,45 @@ class App(Gtk.Application):
             pass
 
 
+def run_in_own_scope():
+    """Start under a systemd scope named for this app, however it was launched (app grid,
+    keyboard shortcut, terminal), so the screenshot portal always sees the same app id.
+    Returns True if a copy now runs in that scope and this process should just exit."""
+    if os.environ.get("JPST_IN_SCOPE") or portal_app_id() == DESKTOP_ID:
+        return False
+    sr = "/usr/bin/systemd-run"
+    if not os.path.exists(sr):
+        return False
+    try:  # already running? then this launch only passes its arguments along: no scope needed
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        owned = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "NameHasOwner", GLib.Variant("(s)", (APP_ID,)), GLib.VariantType("(b)"),
+                              Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        if owned:
+            return False
+    except Exception:
+        return False
+    env = dict(os.environ, JPST_IN_SCOPE="1")
+    unit = "app-%s-%d.scope" % (DESKTOP_ID.replace("-", "\\x2d"), os.getpid())
+    try:
+        child = subprocess.Popen([sr, "--user", "--scope", "--quiet", "--collect", "--unit=" + unit,
+                                  sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=env)
+        code = child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        return True  # it's up and running
+    except OSError:
+        return False
+    if code == 0:
+        return True
+    log("systemd-run failed (%s); running without our own scope" % code)
+    return False
+
+
 def main():
     if "--version" in sys.argv:
         print(APP_VERSION)
+        return 0
+    if run_in_own_scope():
         return 0
     GLib.set_prgname(APP_ID)
     return App().run(sys.argv)
