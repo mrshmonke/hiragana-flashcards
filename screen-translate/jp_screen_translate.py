@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 7
+APP_VERSION = 8
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 DESKTOP_ID = "jp-screen-translate"  # jp-screen-translate.desktop: the id the screenshot portal knows us by
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
@@ -42,6 +42,7 @@ CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("
 CONFIG = os.path.join(CONFIG_DIR, "settings.json")
 IDLE_QUIT_SECONDS = 30 * 60
 HISTORY_MAX = 50
+HISTORY_V = 1
 BOX_W = 420
 TABS = [("romaji", "Romaji"), ("english", "English"), ("grammar", "Grammar"), ("kanji", "Kanji"), ("culture", "Culture")]
 
@@ -746,7 +747,13 @@ class ResultBox(Gtk.Window):
                                         (" (this is the %s)" % t["form"] if t.get("form") else ""),
                                         select=True), False, False, 0)
             if t.get("meaning"):
-                detail.pack_start(label("Meaning: " + "; ".join(t["meaning"]), select=True), False, False, 0)
+                senses = t["meaning"]
+                detail.pack_start(label("Meaning here: " + senses[0], "jpst-romaji", select=True),
+                                  False, False, 0)
+                if len(senses) > 1:
+                    detail.pack_start(label("Other meanings:", "jpst-dim"), False, False, 0)
+                    for i, s in enumerate(senses[1:], 2):
+                        detail.pack_start(label("%d. %s" % (i, s), select=True), False, False, 0)
             if t.get("note"):
                 detail.pack_start(label(t["note"], select=True), False, False, 0)
             if not (t.get("meaning") or t.get("note")):
@@ -1049,13 +1056,16 @@ class App(Gtk.Application):
     def _load_history(self):
         try:
             with open(os.path.join(HOME, "history.json")) as f:
-                return json.load(f)[:HISTORY_MAX]
+                # entries saved before the translator fix (no "v") had garbage English: drop them
+                return [h for h in json.load(f) if h.get("v", 0) >= HISTORY_V][:HISTORY_MAX]
         except Exception:
             return []
 
     def _add_history(self, r):
         self.history = [h for h in self.history if h.get("jp") != r.get("jp")]
-        self.history.insert(0, {k: v for k, v in r.items() if k not in ("id", "ok")})
+        entry = {k: v for k, v in r.items() if k not in ("id", "ok")}
+        entry["v"] = HISTORY_V
+        self.history.insert(0, entry)
         del self.history[HISTORY_MAX:]
         try:
             os.makedirs(HOME, exist_ok=True)

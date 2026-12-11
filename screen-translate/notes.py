@@ -47,6 +47,7 @@ PARTICLES = {
     "さ": "Casual filler/ending, like \"you know\". Very common in Okinawan-flavoured speech.",
     "て": "Te-form connector. Links actions in order (\"and then\"), or joins with いる/ください/しまう etc.",
     "で": "Place of action or means; also the te-form of です/だ (\"is, and...\").",
+    "ん": "Casual form of の. 〜んだ / 〜んです explains or emphasises: \"it's that...\", \"you see\".",
     "けど": "\"But, although\" (casual). けれど/けれども are more formal.",
     "し": "\"And also\" when listing reasons.",
     "って": "Casual quote marker (\"says that...\" / \"I heard\"), or casual topic marker.",
