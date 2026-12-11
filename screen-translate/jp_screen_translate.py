@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 5
+APP_VERSION = 6
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 DESKTOP_ID = "jp-screen-translate"  # jp-screen-translate.desktop: the id the screenshot portal knows us by
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
@@ -1110,6 +1110,12 @@ class App(Gtk.Application):
     def capture(self):
         if self.busy:
             return
+        try:
+            gi.require_foreign("cairo")
+        except ImportError:
+            return self._message("One system package is missing, so the selection screen can't be drawn. "
+                                 "Run this in a Terminal, then reopen Screen Translate:\n\n"
+                                 "sudo apt install python3-gi-cairo")
         self.busy = True
         self._touch()
         self._hide_boxes()
