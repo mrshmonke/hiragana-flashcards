@@ -35,12 +35,12 @@ Install or update (no sudo):
 
     curl -fsSL https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main/install-translate.sh | bash
 
-Then press **Super+Shift+J** (or open **Screen Translate** from the app launcher), drag a box, done. Esc cancels or closes a box. In the box: ⟳ reads the same spot again (next line of dialogue), ⧉ copies, + starts a new selection, ⚙ settings. The first time, GNOME may ask to allow screenshots.
+Then open **Screen Translate** from the app launcher (right-click its dock icon > Pin to Dash to keep it there). It's a small window that stays open: click **New translation** and drag a box. It also lists your recent translations; click one to reopen it. From anywhere, **Super (Windows key)+Shift+J** starts a new translation. Esc cancels or closes a box. In the box: ⟳ reads the same spot again (next line of dialogue), ⧉ copies, + starts a new selection, ⚙ settings. The first time, GNOME may ask to allow screenshots.
 
 - Works on GNOME (first) and KDE Plasma, Wayland or X11. The screenshot comes from the desktop's screenshot portal; the windows are drawn through XWayland so the box can sit next to your selection.
 - Offline and free by default: [manga-ocr](https://github.com/kha-white/manga-ocr) reads the text (good with anime/game fonts and vertical text), [FuguMT](https://huggingface.co/staka/fugumt-ja-en) translates, fugashi + UniDic split the words, JMdict/KANJIDIC give meanings. Nothing from Google. About 2 GB on disk; models download once from Hugging Face.
 - Optional: in Settings choose Claude (your own Anthropic API key) or DeepL (your own key, free tier available) for better English. A Claude key also adds "Explain with Claude" buttons on the Grammar and Culture tabs. Text is sent only when you pick one of those.
-- Files: `screen-translate/` (`jp_screen_translate.py` is the GTK app run with the system Python; `engine.py` is the OCR/translation worker in `~/.local/share/jp-screen-translate/venv`; grammar and culture notes are plain data in `notes.py`). Settings in `~/.config/jp-screen-translate/settings.json`. It stays loaded in the background between captures and quits after 30 idle minutes. It updates itself: bump `APP_VERSION` in `jp_screen_translate.py`.
+- Files: `screen-translate/` (`jp_screen_translate.py` is the GTK app run with the system Python; `engine.py` is the OCR/translation worker in `~/.local/share/jp-screen-translate/venv`; grammar and culture notes are plain data in `notes.py`). Settings in `~/.config/jp-screen-translate/settings.json`. Closing the main window quits it; if started only from the shortcut, it quits after 30 idle minutes. Recent translations are kept in `~/.local/share/jp-screen-translate/history.json`. It updates itself: bump `APP_VERSION` in `jp_screen_translate.py`.
 - KDE: the installer sets Meta+Shift+J, active after you log out and back in.
 
 ## iPhone app

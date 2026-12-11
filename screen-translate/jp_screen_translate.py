@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-APP_VERSION = 2
+APP_VERSION = 3
 APP_ID = "io.github.mrshmonke.JpScreenTranslate"
 REPO_RAW = "https://raw.githubusercontent.com/mrshmonke/hiragana-flashcards/main"
 
@@ -40,6 +40,7 @@ ENGINE = os.path.join(HERE, "engine.py")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "jp-screen-translate")
 CONFIG = os.path.join(CONFIG_DIR, "settings.json")
 IDLE_QUIT_SECONDS = 30 * 60
+HISTORY_MAX = 50
 BOX_W = 420
 TABS = [("romaji", "Romaji"), ("english", "English"), ("grammar", "Grammar"), ("kanji", "Kanji"), ("culture", "Culture")]
 
@@ -54,6 +55,7 @@ CSS = b"""
 .jpst-section { font-weight: bold; font-size: 11px; opacity: 0.7; }
 .jpst-chip { padding: 2px 6px; min-height: 0; }
 .jpst-kanji-big { font-size: 44px; }
+.jpst-new { font-size: 16px; padding: 10px; }
 .jpst-tool { padding: 0 4px; min-height: 0; min-width: 0; }
 .jpst-switch button { padding: 2px 9px; min-height: 0; min-width: 0; font-size: 12px; }
 """
@@ -860,7 +862,7 @@ class SettingsDialog(Gtk.Dialog):
         self.first.set_active_id(s.get("first_tab", "romaji"))
         area.pack_start(self.first, False, False, 0)
 
-        area.pack_start(label("Shortcut: Super+Shift+J opens the selector (set by the installer; change it in "
+        area.pack_start(label("Shortcut: Windows+Shift+J (Super) starts a new translation (set by the installer; change it in "
                               "Settings > Keyboard > Custom Shortcuts on GNOME, or System Settings > Shortcuts "
                               "on KDE).", "jpst-dim"), False, False, 6)
         area.pack_start(label("Version %d" % APP_VERSION, "jpst-dim"), False, False, 0)
@@ -877,6 +879,72 @@ class SettingsDialog(Gtk.Dialog):
         self.destroy()
 
 
+# ------------------------------------------------------------------ main window
+class MainWindow(Gtk.ApplicationWindow):
+    """The small window that lives in the dock: New translation + recent translations."""
+
+    def __init__(self, app):
+        super().__init__(application=app, title="Screen Translate")
+        self.app = app
+        self.set_default_size(360, 440)
+        if os.path.exists(os.path.join(HERE, "icon.png")):
+            self.set_icon_from_file(os.path.join(HERE, "icon.png"))
+        hb = Gtk.HeaderBar(title="Screen Translate", show_close_button=True)
+        gear = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
+        gear.set_tooltip_text("Settings")
+        gear.connect("clicked", lambda *_: app.show_settings())
+        hb.pack_end(gear)
+        self.set_titlebar(hb)
+
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        v.set_border_width(12)
+        self.add(v)
+        new = Gtk.Button(label="New translation")
+        new.get_style_context().add_class("suggested-action")
+        new.get_style_context().add_class("jpst-new")
+        new.connect("clicked", lambda *_: app.capture())
+        v.pack_start(new, False, False, 0)
+        v.pack_start(label("Then drag a box around Japanese text. Shortcut from anywhere: Windows+Shift+J.",
+                           "jpst-dim", xalign=0.5), False, False, 0)
+        self.status = label("", "jpst-dim", xalign=0.5)
+        v.pack_start(self.status, False, False, 0)
+
+        v.pack_start(label("Recent", "jpst-section"), False, False, 4)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_vexpand(True)
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.list.set_activate_on_single_click(True)
+        self.list.connect("row-activated", self._open)
+        ph = label("Nothing yet.", "jpst-dim", xalign=0.5)
+        ph.show()
+        self.list.set_placeholder(ph)
+        sc.add(self.list)
+        v.pack_start(sc, True, True, 0)
+        self.refresh()
+
+    def refresh(self):
+        clear(self.list)
+        for i, r in enumerate(self.app.history):
+            row = Gtk.ListBoxRow()
+            row.idx = i
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            b.set_border_width(6)
+            b.pack_start(label(r.get("jp", ""), "jpst-jp"), False, False, 0)
+            b.pack_start(label(r.get("en", ""), "jpst-dim"), False, False, 0)
+            row.add(b)
+            self.list.add(row)
+        self.list.show_all()
+
+    def _open(self, lb, row):
+        r = self.app.history[row.idx]
+        x, y = self.get_position()
+        w, h = self.get_size()
+        box = self.app.new_box((x, y, w, min(h, 200)))
+        box.show_result(r)
+
+
 # ------------------------------------------------------------------ app
 class App(Gtk.Application):
     def __init__(self):
@@ -886,6 +954,8 @@ class App(Gtk.Application):
         self.idle_timer = None
         self.boxes = []
         self.last_status = ""
+        self.main = None
+        self.history = self._load_history()
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -906,9 +976,44 @@ class App(Gtk.Application):
             self.show_settings()
         elif "--quit" in args:
             self.quit()
-        else:
+        elif "--capture" in args:
             self.capture()
+        else:
+            self.show_main()
         return 0
+
+    def show_main(self):
+        if self.main is None:
+            self.main = MainWindow(self)
+            self.main.connect("destroy", self._main_closed)
+            self.main.show_all()
+        self.main.present()
+
+    def _main_closed(self, *_):
+        # Closing the main window closes the app (and any open result boxes).
+        self.main = None
+        self.quit()
+
+    # -- recent translations (kept between runs)
+    def _load_history(self):
+        try:
+            with open(os.path.join(HOME, "history.json")) as f:
+                return json.load(f)[:HISTORY_MAX]
+        except Exception:
+            return []
+
+    def _add_history(self, r):
+        self.history = [h for h in self.history if h.get("jp") != r.get("jp")]
+        self.history.insert(0, {k: v for k, v in r.items() if k not in ("id", "ok")})
+        del self.history[HISTORY_MAX:]
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            with open(os.path.join(HOME, "history.json"), "w") as f:
+                json.dump(self.history, f, ensure_ascii=False)
+        except OSError:
+            pass
+        if self.main:
+            self.main.refresh()
 
     def do_shutdown(self):
         self.engine.stop()
@@ -922,7 +1027,7 @@ class App(Gtk.Application):
 
     def _idle_quit(self):
         self.idle_timer = None
-        if not self.get_windows() and not self.busy:
+        if self.main is None and not self.get_windows() and not self.busy:
             self.quit()
         else:
             self._touch()
@@ -941,8 +1046,12 @@ class App(Gtk.Application):
     def _hide_boxes(self):
         for b in self.boxes:
             b.hide()
+        if self.main:
+            self.main.hide()
 
     def _show_boxes(self, skip=None):
+        if self.main:
+            self.main.show()
         for b in self.boxes:
             if b is not skip:
                 b.show()
@@ -968,15 +1077,19 @@ class App(Gtk.Application):
         if not rect:
             return
         path = crop_to_file(pb, rect, sx, sy)
+        box = self.new_box(rect)
+        box.set_status(self.last_status if self.last_status and self.last_status != "Ready" else "Reading the text...")
+        self._run(box, path)
+
+    def new_box(self, rect):
         box = ResultBox(self, rect)
         box.connect("destroy", self._box_closed)
         self.boxes.append(box)
         box.place()
         box.show_all()
         box.fit()
-        box.set_status(self.last_status if self.last_status and self.last_status != "Ready" else "Reading the text...")
         box.present()
-        self._run(box, path)
+        return box
 
     def recapture(self, box):
         if self.busy:
@@ -1008,6 +1121,8 @@ class App(Gtk.Application):
                 return
             if msg.get("ok"):
                 box.show_result(msg)
+                if msg.get("jp"):
+                    self._add_history(msg)
             else:
                 box.show_error(msg.get("error", "Something went wrong."))
         self.engine.call({"cmd": "translate", "image": path}, done)
