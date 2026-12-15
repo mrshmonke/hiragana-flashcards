@@ -1,12 +1,13 @@
-// iPhone version: kana, vocab, dictionary and progress. No tutor, no voice helper.
+// iPhone version: kana, vocab, dictionary, screenshot translator and progress. No tutor, no voice helper.
 // Shares the word list, scheduling and progress format with the Linux app
 // (../store.js, ../kana.js, ../data.js), so exported progress moves between them.
 import { db, save, saveNow, today, streak, grade, pickNext, countDue, exportJSON, importJSON, MASTERED_BOX } from "../store.js";
 import { GROUPS, KATA_GROUPS, scriptOf, studyCards, KANA, VOCAB, canRead, romajiMatches, lookalikesIn } from "../kana.js";
 import { initKanji, kanjiGridHTML, kanjiSolid } from "../kanji-ui.js";
 import { mountLessons } from "../lessons-ui.js";
+import { mountTranslate } from "./translate-ui.js";
 
-const VERSION = "ios-4";
+const VERSION = "ios-5";
 const $ = (id) => document.getElementById(id);
 const S = db.settings;
 S.autoSay ??= false;
@@ -47,6 +48,8 @@ function showTab(name) {
   if (name === "dict") renderDict();
   if (name === "lessons") lessons?.show();
   if (name === "kanji") kj.show();
+  if (name === "translate") tr.show();
+  if (name === "settings") tr.showSettings();
 }
 $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 
@@ -417,6 +420,9 @@ $("importFile").onchange = async (e) => {
   try { importJSON(await f.text()); location.reload(); }
   catch (err) { $("backupMsg").textContent = "Import failed: " + err.message; }
 };
+
+/* ---------- translate ---------- */
+const tr = mountTranslate($("translate"), $("trSettings"), { S, save, say });
 
 /* ---------- kanji ---------- */
 const kj = initKanji({ S, say, isActive: () => currentTab === "kanji", autoSay: () => S.autoSay });
