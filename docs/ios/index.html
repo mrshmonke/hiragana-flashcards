@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hiragana</title>
-<meta name="description" content="Hiragana, katakana, kanji and vocab flashcards, a dictionary and progress tracking. Works offline.">
+<meta name="description" content="Hiragana, katakana, kanji and vocab flashcards, a dictionary, a screenshot translator and progress tracking. Works offline.">
 <meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17171a" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -124,6 +124,9 @@
     <div id="dictList" class="dict"></div>
   </section>
 
+  <!-- TRANSLATE (translate-ui.js) -->
+  <section id="translate" class="tab"></section>
+
   <!-- PROGRESS -->
   <section id="progress" class="tab">
     <div class="stats" id="stats"></div>
@@ -146,6 +149,8 @@
     <div id="installHelp" class="banner hidden">
       <b>Put this on your Home Screen</b> so it opens full screen like an app and works offline: tap the Share button <span aria-hidden="true">(□↑)</span> in Safari, then <b>Add to Home Screen</b>.
     </div>
+    <div id="trSettings"></div>
+
     <h3>Kana font</h3>
     <label class="radio"><input type="radio" name="fontMode" value="textbook"> <span><b>Textbook</b>: the clear style of a printed hiragana chart, always.</span></label>
     <label class="radio"><input type="radio" name="fontMode" value="variable"> <span><b>Variable</b>: each card uses a different style, so you learn to read kana on signs, menus and manga.</span></label>
@@ -179,6 +184,7 @@
   <button data-tab="kanji"><span class="ic jp">字</span>Kanji</button>
   <button data-tab="vocab"><span class="ic jp">ことば</span>Vocab</button>
   <button data-tab="dict"><span class="ic">🔍</span>Dictionary</button>
+  <button data-tab="translate"><span class="ic jp">訳</span>Translate</button>
   <button data-tab="progress"><span class="ic">📈</span>Progress</button>
   <button data-tab="settings"><span class="ic">⚙︎</span>Settings</button>
 </nav>
